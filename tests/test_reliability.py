@@ -114,3 +114,17 @@ def test_migration_repairs_only_unmistakable_thousands(seeded, registry, text):
         apply_migrations(seeded, ROOT / "migrations")
     got = {r["value_original"]: r["value_numeric"] for r in fetch_all(seeded, "SELECT * FROM measurements")}
     assert got["42,663,365.1"] == 42663365.1 and got["2,525"] == 2.525 and got["12,4"] == 12.4
+
+
+def test_extract_and_quarantine_tabs_link_to_the_paper(seeded, registry, text):
+    from src.sheets_sync import QUERIES
+
+    pipeline.run_scan(seeded, FakeOpenAlex([make_work(1), make_work(2)]), FakeLLM(extraction_payload()), registry, SP, page_budget=100)
+    seeded.execute("UPDATE publications SET doi=NULL WHERE publication_id='W1002'")
+    seeded.execute("UPDATE source_documents SET source_url=NULL WHERE publication_id='W1002'")
+    seeded.execute("INSERT INTO quarantine(kind, ref_id, payload, reasons) VALUES ('legacy_value','TU001','{}','{x}')")
+    ext = {r["study_id"]: r["paper_link"] for r in fetch_all(seeded, QUERIES["DB_Extracts"])}
+    assert ext == {"S_W1001": "https://doi.org/10.1000/test.1", "S_W1002": "https://openalex.org/W1002"}
+    q = {r["ref_id"]: r["paper_link"] for r in fetch_all(seeded, QUERIES["DB_Quarantine"])}
+    assert q["TU001"] == "No confirmed paper" and q["S_W1001"].startswith("https://doi.org/")
+    assert len(fetch_all(seeded, QUERIES["DB_Extracts"])) == 4

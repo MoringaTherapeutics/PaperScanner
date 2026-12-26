@@ -41,6 +41,9 @@ def assert_generated(tab: str) -> None:
         raise RefusedWrite(f"refusing to write to non-generated tab {tab!r}")
 
 
+# DOI first, then the page the text came from, then the OpenAlex record.
+PAPER_LINK = "COALESCE('https://doi.org/' || p.doi, sd.source_url, 'https://openalex.org/' || p.publication_id)"
+
 QUERIES = {
     "DB_Measurements": (
         "SELECT m.measurement_id, st.study_id, p.doi, 'https://doi.org/' || p.doi AS doi_link, "
@@ -57,16 +60,25 @@ QUERIES = {
     "DB_Extracts": (
         "SELECT e.extract_id, e.study_id, e.plant_part, e.cultivar, e.sample_state, e.preparation, "
         "pr.solvent, pr.solvent_concentration, pr.technique, e.flag_macronutrients, e.flag_minerals, "
-        "e.flag_polyphenols, e.flag_tannins, e.flag_bioactives, e.flag_antioxidant_assays "
-        "FROM extracts e LEFT JOIN extraction_protocols pr USING (protocol_id) ORDER BY e.study_id"
+        "e.flag_polyphenols, e.flag_tannins, e.flag_bioactives, e.flag_antioxidant_assays, "
+        f"{PAPER_LINK} AS paper_link "
+        "FROM extracts e LEFT JOIN extraction_protocols pr USING (protocol_id) "
+        "LEFT JOIN studies st ON st.study_id=e.study_id "
+        "LEFT JOIN publications p ON p.publication_id=st.publication_id "
+        "LEFT JOIN source_documents sd ON sd.publication_id=p.publication_id ORDER BY e.study_id"
     ),
     "DB_Search_Audit": (
         "SELECT species_id, query_family, query_string, filters, started_at, reported_total, retrieved_count, "
         "failed_count, pagination_complete, retry_count, errors FROM search_runs ORDER BY started_at DESC"
     ),
     "DB_Quarantine": (
-        "SELECT kind, ref_id, array_to_string(reasons, '; ') AS reasons, created_at FROM quarantine "
-        "ORDER BY created_at DESC"
+        "SELECT q.kind, q.ref_id, array_to_string(q.reasons, '; ') AS reasons, q.created_at, "
+        # Legacy studies are here because no paper matched, so say that instead of linking a wrong DOI.
+        f"COALESCE({PAPER_LINK}, 'No confirmed paper') AS paper_link "
+        "FROM quarantine q LEFT JOIN studies st ON st.study_id=q.ref_id "
+        "LEFT JOIN publications p ON p.publication_id=st.publication_id "
+        "LEFT JOIN source_documents sd ON sd.publication_id=p.publication_id "
+        "ORDER BY q.created_at DESC, q.quarantine_id"
     ),
 }
 
