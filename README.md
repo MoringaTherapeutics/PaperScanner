@@ -62,6 +62,13 @@ leaves human-only checks (supplementary data, language limits, citation expansio
 * Fresh/dry/extract bases are never converted; `value_normalized` is a separate, empty-by-default column.
 * A hard LLM-call budget (`MAX_LLM_CALLS`) stops the run cleanly and keeps checkpoints.
 
+## Reliability notes (from the first live runs)
+
+* Model API failures (key, credit, outage) stop the run cleanly: they are written to `execution_log` and the next run resumes.
+* A failed quality rating is not stored as a finding. Up to 3 unrated studies are retried at the end of each run.
+* `2,525` is stored as 2525 but always goes to review, because it may be a decimal comma.
+* A verified value still does not prove that the number belongs to the named analyte. Human review covers that.
+
 ## Known gaps
 
 * Citation-network expansion (referenced/citing works) is not automated; the audit reports it as `null`.

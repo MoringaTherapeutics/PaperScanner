@@ -7,10 +7,11 @@ from datetime import datetime, timezone
 
 from . import __version__, extraction, fulltext, openalex_search as oas, quality, screening
 from .database import fetch_all, upsert
-from .llm import BudgetExceeded, LLM
+from .llm import BudgetExceeded, LLM, LLMUnavailable
 from .taxonomy import Species, build_queries, load_registry
 
 RERUN_AFTER_DAYS = 30
+QUALITY_RETRY_LIMIT = 3  # earlier studies re-rated per run
 NOT_COMPLETE = "Complete within documented search scope"
 
 
@@ -78,13 +79,34 @@ def pending_extraction(conn, species_id: str, limit: int) -> list[dict]:
         "JOIN screening s ON s.publication_id=p.publication_id AND s.species_id=sp.species_id AND s.stage=1 "
         "  AND s.decision IN ('likely_eligible','uncertain') "
         "LEFT JOIN source_documents d ON d.publication_id=p.publication_id "
+        "LEFT JOIN (SELECT publication_id, min(rank) AS best_rank FROM search_results GROUP BY publication_id) r "
+        "  ON r.publication_id=p.publication_id "
         "WHERE sp.species_id=%s AND p.duplicate_of IS NULL AND (d.publication_id IS NULL "
         "  OR (d.status='failed' AND d.retrieved_at < now() - interval '7 days') "
         "  OR (d.status='unavailable' AND d.retrieved_at < now() - interval '30 days')) "
         "ORDER BY (s.decision='likely_eligible') DESC, p.is_oa DESC NULLS LAST, "
-        "(SELECT min(r.rank) FROM search_results r WHERE r.publication_id=p.publication_id), p.publication_id LIMIT %s",
+        "r.best_rank, p.publication_id LIMIT %s",
         [species_id, limit],
     )
+
+
+def pending_quality(conn, species_id: str, limit: int) -> list[dict]:
+    """Extracted studies with no real quality rating (never assessed, or the model reply failed)."""
+    return fetch_all(
+        conn,
+        "SELECT s.study_id, p.publication_id, p.oa_urls, p.pmcid FROM studies s "
+        "JOIN publications p USING (publication_id) WHERE s.species_id=%s AND s.origin='pipeline' "
+        "AND NOT EXISTS (SELECT 1 FROM quality_assessments q WHERE q.study_id=s.study_id "
+        "  AND q.evidence IS DISTINCT FROM 'not assessed') ORDER BY s.study_id LIMIT %s",
+        [species_id, limit],
+    )
+
+
+def store_quality(conn, llm: LLM, study_id: str, text: str, model: str) -> bool:
+    rows = quality.assess(llm, text, model)
+    for a in rows:
+        upsert(conn, "quality_assessments", {"study_id": study_id, **a}, ["study_id", "domain"])
+    return bool(rows)
 
 
 def process_paper(conn, llm: LLM, sp: Species, pub: dict, do_quality: bool, model: str) -> dict:
@@ -126,8 +148,7 @@ def process_paper(conn, llm: LLM, sp: Species, pub: dict, do_quality: bool, mode
             conn.execute("UPDATE studies SET verification_status='Y', verification_note=%s WHERE study_id=%s",
                          ["DOI/OpenAlex record exists and >=1 value passed the quote check", study_id])
         if do_quality:
-            for a in quality.assess(llm, text, model):
-                upsert(conn, "quality_assessments", {"study_id": study_id, **a}, ["study_id", "domain"])
+            out["quality_failed"] = 0 if store_quality(conn, llm, study_id, text, model) else 1
     conn.commit()
     return out
 
@@ -178,22 +199,38 @@ def run_scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None
     try:
         report["stage1_provisional"] = screening.run_stage1(conn, llm, sp.species_id, sp.accepted_name, screen_limit)
         outcomes: dict[str, int] = {}
+        quality_failed = 0
         totals = {"verified": 0, "review": 0, "quarantined": 0, "extracts": 0}
         for pub in pending_extraction(conn, sp.species_id, extract_limit):
             res = process_paper(conn, llm, sp, pub, do_quality, extraction.EXTRACT_MODEL)
             outcomes[res["outcome"]] = outcomes.get(res["outcome"], 0) + 1
+            quality_failed += res.get("quality_failed", 0)
             for k in totals:
                 totals[k] += res.get(k, 0)
         report["stage2_outcomes"] = outcomes
+        report["quality_ratings_failed"] = quality_failed
         report["extracts_created"] = totals["extracts"]
         report["measurements_verified_by_quote_check"] = totals["verified"]
         report["measurements_needing_review"] = totals["review"]
         report["measurements_quarantined"] = totals["quarantined"]
         report["new_measurements_total"] = fetch_all(conn, "SELECT count(*) n FROM measurements")[0]["n"] - meas_before
+        if do_quality:  # last, so retries never take budget from new papers
+            retried = 0
+            for st in pending_quality(conn, sp.species_id, QUALITY_RETRY_LIMIT):
+                text = fulltext.retrieve(st)["text"]
+                if text and store_quality(conn, llm, st["study_id"], text, extraction.EXTRACT_MODEL):
+                    retried += 1
+                conn.commit()
+            report["quality_ratings_recovered"] = retried
     except BudgetExceeded as e:
         conn.rollback()
         report["errors"].append(str(e))
         report["stopped_early"] = "LLM call budget reached; checkpoint saved"
+
+    except LLMUnavailable as e:  # finished papers are committed; the current one is retried next run
+        conn.rollback()
+        report["errors"].append(str(e))
+        report["stopped_early"] = "model API unavailable; checkpoint saved"
 
     report["llm_calls"] = llm.calls
     report["coverage_status"] = update_status(conn, sp)

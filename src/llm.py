@@ -10,6 +10,10 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class LLMUnavailable(RuntimeError):
+    """The model API failed (no key, no credit, rate limit, outage). Stop cleanly and resume next run."""
+
+
 class LLM:
     def __init__(self, api_key: str | None = None, max_calls: int | None = None, client=None):
         self.max_calls = int(os.environ.get("MAX_LLM_CALLS", "0")) or max_calls
@@ -22,17 +26,25 @@ class LLM:
         if self._client is None:
             import anthropic
 
+            if not self._api_key:
+                raise LLMUnavailable("ANTHROPIC_API_KEY is not set")
             self._client = anthropic.Anthropic(api_key=self._api_key)
         return self._client
 
     def ask(self, system: str, user: str, model: str, max_tokens: int = 4000) -> str:
         if self.max_calls is not None and self.calls >= self.max_calls:
             raise BudgetExceeded(f"LLM call budget of {self.max_calls} reached")
+        client = self.client
+        import anthropic
+
         self.calls += 1
-        msg = self.client.messages.create(
-            model=model, max_tokens=max_tokens, system=system,
-            messages=[{"role": "user", "content": user}],
-        )
+        try:
+            msg = client.messages.create(
+                model=model, max_tokens=max_tokens, system=system,
+                messages=[{"role": "user", "content": user}],
+            )
+        except anthropic.AnthropicError as e:  # the SDK has already retried transient failures
+            raise LLMUnavailable(f"model API call failed: {type(e).__name__}: {str(e)[:300]}") from e
         return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
 
 

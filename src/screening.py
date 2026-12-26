@@ -51,10 +51,13 @@ def pending_stage1(conn, species_id: str, limit: int) -> list[dict]:
         conn,
         "SELECT p.publication_id, p.title, p.raw->>'abstract' AS abstract FROM species_publications sp "
         "JOIN publications p USING (publication_id) "
+        # Aggregate ranks once. A per-row subquery here scans search_results for every pending paper.
+        "LEFT JOIN (SELECT publication_id, min(rank) AS best_rank FROM search_results GROUP BY publication_id) r "
+        "  ON r.publication_id=p.publication_id "
         "WHERE sp.species_id=%s AND p.duplicate_of IS NULL AND NOT EXISTS ("
         "  SELECT 1 FROM screening s WHERE s.publication_id=p.publication_id "
         "  AND s.species_id=sp.species_id AND s.stage=1) "
-        "ORDER BY (SELECT min(r.rank) FROM search_results r WHERE r.publication_id=p.publication_id), "
+        "ORDER BY r.best_rank, "
         "p.publication_id LIMIT %s",
         [species_id, limit],
     )
