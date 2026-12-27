@@ -41,8 +41,21 @@ If a connector is missing, say which one and stop.
    - Run the SQL before starting the next paper.
    - No full text, or a paper you cannot process: `S error --exec N --pub W.. --park --level warning --message "..."`.
 5. **Finish.** `S finish --exec N --status completed`. Use `completed_with_errors`, `stopped_early`, `cancelled` or `failed` when that is what happened. Always do this, even after a problem.
-6. **Report.** `S report --exec N` lists the new values. Tell the person: papers screened, papers read, values verified, values to review, errors, and any value to use with care. Give DOI links.
+6. **Report.** `S report --exec N` lists the new values and `S scores --exec N` the protocol scores. Tell the person: papers screened, papers read, values verified, values to review, protocol strength and pitfalls for each paper, errors, and any value to use with care. Give DOI links.
 7. **Sheet (ask first unless they already asked for it).** Sheet: `{{SHEET_ID}}`. `S cells rows.json` makes a formula you can type into the first empty row in Chrome, then copy and paste as values. Wait for the sheet to finish loading before typing. Only add rows; never overwrite.
+
+## Protocol score (required for every paper with values)
+
+Score all 12 steps in `protocol_rubric.json` while you read. The script does the arithmetic, so never write a score yourself.
+
+- `full` and `partial` need a `quote` copied verbatim from the paper that shows it. No quote, no credit.
+- `none` and `na` need a short `note`. Only steps 10 and 11 can be `na`, and only when nothing was solvent-extracted (minerals, proximate analysis, pressed oil).
+- Credit what the paper reports, not what it probably did. If a method is only cited to another paper, that is not credit.
+- When a paper sits between two levels, give the lower one.
+- `pitfalls` says in plain words what could make a reader misuse these values, and names the compound if only one is affected. Look at least for: values per extract rather than per food, an unclear or contradictory basis, no matching standard, a non-specific assay, a single replicate or no error, pooled or single-purchase samples.
+- Pick `pitfall_intensity` from the meanings in the rubric. It lowers the score: strength = steps score x multiplier.
+- `protocol_title` and `protocol_endpoints` are lists using the exact names in the rubric.
+- `study_architecture` follows this pattern: `Tier 3 (quantification) | Design: ... | Gate not met: ...`. `protocol_details` follows `Role: ... Pitfall: ...`.
 
 ## extraction.json
 
@@ -54,6 +67,8 @@ If a connector is missing, say which one and stop.
   "measurements": [{"analyte": "", "category": "", "value_original": "", "unit": "", "basis": "fresh|dry|extract|other|unknown",
     "uncertainty_type": "SD|SE|CI|range|none|unknown", "uncertainty_value": "", "n": null, "method": "", "calibration_standard": "",
     "lod": "", "loq": "", "locator": "Table 1", "source_quote": ""}]}],
+ "protocol_score": {"steps": [{"id": 1, "credit": "full|partial|none|na", "quote": "", "note": ""}], "pitfalls": "", "pitfall_intensity": 0,
+   "techniques_used": "", "protocol_endpoints": [""], "protocol_title": [""], "protocol_details": "", "study_architecture": "", "steps_rationale": ""},
  "quality": {"domains": [{"domain": "", "rating": "low concern|some concerns|high concern|insufficient information", "evidence": ""}]}}
 ```
 

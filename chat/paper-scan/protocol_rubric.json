@@ -1,0 +1,42 @@
+{
+ "version": "2026-12-26",
+ "credit": {"full": 1, "partial": 0.5, "none": 0},
+ "steps": [
+  {"id": 1, "weight": 10, "name": "Voucher specimen and expert identification",
+   "full": "Voucher or herbarium number given", "partial": "Identified by a named expert or department, but no voucher", "none": "Plant name only"},
+  {"id": 4, "weight": 8, "name": "Provenance",
+   "full": "Cultivar or accession, place, and harvest date or season all given", "partial": "Some of these given", "none": "Market or supplier purchase with neither cultivar nor date"},
+  {"id": 5, "weight": 9, "name": "Moisture and dry-weight basis",
+   "full": "Moisture measured, or sample results given on a stated dry-weight basis", "partial": "Dried or freeze-dried but moisture not reported, or fresh weight only", "none": "Not addressed"},
+  {"id": 10, "weight": 9, "name": "Solvents compared", "na_allowed": true,
+   "full": "Solvents of different polarity compared, with recovery per compound class", "partial": "More than one solvent compared", "none": "One solvent, or no comparison"},
+  {"id": 11, "weight": 8, "name": "Re-extraction to depletion", "na_allowed": true,
+   "full": "Residual amount in the last extraction shown to be small", "partial": "Repeated extraction, but depletion not shown", "none": "Single extraction or not stated"},
+  {"id": 13, "weight": 8, "name": "Internal standard and recovery",
+   "full": "Internal standard added before extraction, with recovery reported", "partial": "Only one of these", "none": "Neither reported"},
+  {"id": 21, "weight": 9, "name": "Reference-standard calibration",
+   "full": "Matching standard for each compound, calibrated in the sample matrix", "partial": "Matching standard or usual assay standard, calibrated in solvent", "none": "Not described, or the main values use a different compound as the standard"},
+  {"id": 23, "weight": 9, "name": "Method validation",
+   "full": "Linearity, detection limits, and accuracy or recovery all reported", "partial": "Some of these reported", "none": "Not reported"},
+  {"id": 25, "weight": 8, "name": "Basis and preparation state",
+   "full": "Every value has a clear basis and raw or prepared state", "partial": "Only partly clear", "none": "Basis not stated"},
+  {"id": 30, "weight": 9, "name": "Biological replication",
+   "full": "Three or more independent plants, plots, accessions or producers, analysed separately", "partial": "Independent batches, but few or not clearly separate", "none": "One purchase, a pooled sample, or not stated"},
+  {"id": 31, "weight": 7, "name": "Technical replication",
+   "full": "Replicates with acceptance limits set in advance", "partial": "Replicates, but no acceptance limits", "none": "Single measurement or not stated"},
+  {"id": 33, "weight": 9, "name": "Confirmed by a second method or lab",
+   "full": "Main values confirmed by a different quantitative method or another lab", "partial": "Confirmed for some values", "none": "Not done"}
+ ],
+ "pitfall_intensity": [
+  {"level": 0, "multiplier": 1, "meaning": "None: no pitfall seen that touches the values"},
+  {"level": 1, "multiplier": 0.9, "meaning": "Minor: missing context, but the values can be used as reported"},
+  {"level": 2, "multiplier": 0.75, "meaning": "Moderate: values can be used, but not compared directly with other studies, or one listed value is in doubt"},
+  {"level": 3, "multiplier": 0.5, "meaning": "Severe: most listed values may be wrong, have no error estimate, or their basis is unclear"}
+ ],
+ "titles": ["P0 - Cultivation and Growth-Environment Standardization", "P1 - Species Chemical Fingerprint", "P2 - Bioactive Therapeutic Pathway Deconvolution",
+  "P3 - Formulation, Delivery and Dietary Exposure", "P4 - Safety, Toxicology and Tolerability", "P5 - In Vivo Efficacy in Animal Disease Models",
+  "P6 - Human Clinical Evaluation", "P7 - Evidence Provenance and Claim Traceability"],
+ "endpoints": ["A. Botanical authentication", "B. Material quality", "C. Extraction design", "D. Untargeted profiling", "E. Targeted absolute quantification",
+  "F. Structure confirmation", "G. Replication", "R. Genotype and growth environment", "U. Elicitation and post-harvest processing",
+  "V. Formulation, enhancement and dietary exposure", "W. Safety, toxicology and interaction", "X. In vivo efficacy", "Y. Human clinical evaluation"]
+}

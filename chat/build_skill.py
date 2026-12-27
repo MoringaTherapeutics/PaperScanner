@@ -23,7 +23,8 @@ def build(out: Path) -> Path:
     body = (ROOT / "src/fulltext.py").read_text()
     fn = re.search(r"def norm_pmcid.*?(?=\n\n\n)", body, re.S).group(0)
     (src / "fulltext_ids.py").write_text("from __future__ import annotations\n\nimport re\n\n\n" + fn + "\n")
-    shutil.copy(ROOT / "migrations/004_run_tracking.sql", stage / "tracking.sql")
+    (stage / "tracking.sql").write_text("\n".join(
+        (ROOT / "migrations" / f).read_text() for f in ("004_run_tracking.sql", "005_protocol_scores.sql")))
     shutil.copy(ROOT / "config/species_registry.csv", stage / "species_registry.csv")
     ids = ROOT / "chat/ids.local.json"  # git-ignored, so private IDs stay out of the public repo
     if ids.exists():
