@@ -43,6 +43,12 @@ If a connector is missing, say which one and stop.
 5. **Finish.** `S finish --exec N --status completed`. Use `completed_with_errors`, `stopped_early`, `cancelled` or `failed` when that is what happened. Always do this, even after a problem.
 6. **Report.** `S report --exec N` lists the new values and `S scores --exec N` the protocol scores. Tell the person: papers screened, papers read, values verified, values to review, protocol strength and pitfalls for each paper, errors, and any value to use with care. Give DOI links.
 7. **Sheet (ask first unless they already asked for it).** Sheet: `{{SHEET_ID}}`. `S cells rows.json` makes a formula you can type into the first empty row in Chrome, then copy and paste as values. Wait for the sheet to finish loading before typing. Only add rows; never overwrite.
+   Studies columns can be moved, so read the header row first and match columns by name. Fill `Added_At_PT` and `Run_ID` on every row you add to Studies, Composition_Values or References.
+8. **Sheet logs (every run, no need to ask).** Starting a scan is permission to update these three tabs. Match columns by header name and take every number from Supabase, never from memory. Times are Pacific. Leave a cell blank if it was not recorded.
+   - **Run_Log:** add one `Run` row, one `Search` row for each search, and one `Warning` row for each warning or error. Do this for stopped and failed runs too.
+   - **Excluded_Log:** add one row for each value quarantined, paper unreadable, paper read but excluded, and reference not confirmed, with the reason and paper link. Title-only screening stays in Supabase.
+   - **Species:** update `Papers_In_Supabase` and `Values_In_Supabase` for the species scanned, and the date of those counts in Start_Here. Add a row for a new species. Never type in `References_In_Sheet`, `Studies_In_Sheet`, `Values_In_Sheet` or `Status`: they are formulas.
+   - Export the sheet afterwards and check the new rows against Supabase. If Chrome or the sheet is not available, finish the scan, say the logs were not updated, and add the missing rows at the next run. Compare Run_ID in Run_Log with `execution_log` to find them.
 
 ## Protocol score (required for every paper with values)
 
