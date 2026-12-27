@@ -44,6 +44,7 @@ If a connector is missing, say which one and stop.
 6. **Report.** `S report --exec N` lists the new values and `S scores --exec N` the protocol scores. Tell the person: papers screened, papers read, values verified, values to review, protocol strength and pitfalls for each paper, errors, and any value to use with care. Give DOI links.
 7. **Sheet (ask first unless they already asked for it).** Sheet: `{{SHEET_ID}}`. `S cells rows.json` makes a formula you can type into the first empty row in Chrome, then copy and paste as values. Wait for the sheet to finish loading before typing. Only add rows; never overwrite.
    Studies columns can be moved, so read the header row first and match columns by name. Fill `Added_At_PT` and `Run_ID` on every row you add to Studies, Composition_Values or References.
+   Every row in Composition_Values also needs its sample columns, for every species: `Extract_ID` (from Supabase), `Cultivar`, `Sample_State`, `Preparation`, `Solvent`, `Solvent_Strength`, `Extraction_Method`, `Temperature` and `Time`. Copy them from the extract saved in Supabase. Leave a cell blank when the paper does not say; never write `unknown` or guess. For protein, minerals and other values measured without a solvent, write `none, measured directly` as the method. There is no separate extracts tab.
 8. **Sheet logs (every run, no need to ask).** Starting a scan is permission to update these three tabs. Match columns by header name and take every number from Supabase, never from memory. Times are Pacific. Leave a cell blank if it was not recorded.
    - **Run_Log:** add one `Run` row, one `Search` row for each search, and one `Warning` row for each warning or error. Do this for stopped and failed runs too.
    - **Excluded_Log:** add one row for each value quarantined, paper unreadable, paper read but excluded, and reference not confirmed, with the reason and paper link. Title-only screening stays in Supabase.
@@ -79,6 +80,7 @@ Score all 12 steps in `protocol_rubric.json` while you read. The script does the
 ```
 
 - One extract per different preparation: plant part, solvent, concentration, temperature, time or technique. Never merge them.
+- One paper often uses different methods for different compounds (Soxhlet for fat, methanol for phenolics). Give each method its own extract, and look for the temperature and time in the methods section of each.
 - `value_original` is exactly as printed. `source_quote` is copied verbatim from the file and contains the number. For tables, copy the row.
 - `category`: macronutrients, minerals, polyphenols, tannins, bioactives, antioxidant_assays, vitamins, amino_acids, fatty_acids, antinutrients, pigments or volatiles.
 - Never convert units or fresh, dry and extract bases. If the paper doesn't state the basis, use `unknown`.
