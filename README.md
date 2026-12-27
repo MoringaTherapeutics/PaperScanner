@@ -69,6 +69,13 @@ leaves human-only checks (supplementary data, language limits, citation expansio
 * `2,525` is stored as 2525 but always goes to review, because it may be a decimal comma.
 * A verified value still does not prove that the number belongs to the named analyte. Human review covers that.
 
+## Running from chat, without an API
+
+`chat/paper-scan` is a Claude skill. Claude reads the papers in the chat; `scan.py` applies the same quote checks as the
+pipeline and prints checksummed SQL. No API key, GitHub Action or schedule. Build it with
+`python chat/build_skill.py paper-scan.skill`. Put `SUPABASE_PROJECT` and `SHEET_ID` in `chat/ids.local.json` first
+(git-ignored).
+
 ## Run tracking
 
 * `execution_log`: one row per run from the moment it starts. Status is `running`, `completed`, `completed_with_errors`,
