@@ -5,9 +5,12 @@ import json
 import os
 from datetime import datetime, timezone
 
+import psycopg
+
 from . import __version__, extraction, fulltext, openalex_search as oas, quality, screening
 from .database import fetch_all, upsert
 from .llm import BudgetExceeded, LLM, LLMUnavailable
+from .runlog import RunLog
 from .taxonomy import Species, build_queries, load_registry
 
 RERUN_AFTER_DAYS = 30
@@ -112,6 +115,7 @@ def store_quality(conn, llm: LLM, study_id: str, text: str, model: str) -> bool:
 def process_paper(conn, llm: LLM, sp: Species, pub: dict, do_quality: bool, model: str) -> dict:
     doc = fulltext.retrieve(pub)
     text = doc.pop("text")
+    doc["retrieved_at"] = datetime.now(timezone.utc)  # refresh on retry, or the 7/30-day wait never restarts
     upsert(conn, "source_documents", doc, ["publication_id"])
     reviewer = model
     if not text:
@@ -121,7 +125,7 @@ def process_paper(conn, llm: LLM, sp: Species, pub: dict, do_quality: bool, mode
             "reviewer": "pipeline", "fulltext_available": False,
         }, ["publication_id", "species_id", "stage", "reviewer"])
         conn.commit()
-        return {"outcome": doc["status"]}
+        return {"outcome": doc["status"], "error": doc["error"]}
 
     result = extraction.run_model(llm, sp.accepted_name, pub["title"], text, model)
     if not result["extracts"] and result["parse_failures"]:
@@ -176,33 +180,122 @@ def update_status(conn, sp: Species) -> str:
     return status
 
 
+def record_crash(conn, publication_id: str, error: str) -> None:
+    """Park a paper that broke the code, so it is retried in 7 days instead of blocking every run."""
+    upsert(conn, "source_documents", {"publication_id": publication_id, "status": "failed", "error": error[:500],
+                                      "retrieved_at": datetime.now(timezone.utc)}, ["publication_id"])
+    conn.commit()
+
+
 def run_scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None = None, *,
              page_budget: int = 25, screen_limit: int = 200, extract_limit: int = 10,
              do_quality: bool = True, sheets_wb=None) -> dict:
-    started = datetime.now(timezone.utc)
+    """Run once. Whatever happens (error, outage, Stop button), the run is closed in execution_log."""
+    log = RunLog(conn, __version__)
+    report: dict = {"software_version": __version__, "errors": []}
+    try:
+        _scan(conn, oa, llm, registry, species_id, log, report, page_budget=page_budget, screen_limit=screen_limit,
+              extract_limit=extract_limit, do_quality=do_quality, sheets_wb=sheets_wb)
+        status = ("stopped_early" if report.get("stopped_early")
+                  else "completed_with_errors" if report["errors"] else "completed")
+        log.finish(status, report)  # before the sync, so the sheet shows the final status
+    except BaseException as e:
+        cancelled = isinstance(e, KeyboardInterrupt)
+        message = "stopped by the user" if cancelled else f"{type(e).__name__}: {e}"
+        report["errors"].append(f"{message} [during: {log.stage_name}]")
+        report["llm_calls"] = llm.calls
+        try:
+            conn.rollback()
+            log.event(message, "warning" if cancelled else "error")
+            log.finish("cancelled" if cancelled else "failed", report)
+            _sync_log(conn, sheets_wb, log)
+        except psycopg.Error as e2:  # database gone: the next run marks this one 'died'
+            print(f"could not record the failure: {e2}", flush=True)
+        raise
+    if sheets_wb is not None:
+        from . import sheets_sync
+        log.stage("sheet sync")
+        try:
+            report["verdicts_applied"] = sheets_sync.sync_verdicts_in(conn, sheets_wb)
+            report["sheet_rows"] = sheets_sync.sync_out(conn, sheets_wb)
+        except Exception as e:
+            conn.rollback()
+            report["errors"].append(f"sheets sync failed: {type(e).__name__}: {e}")
+            log.event(report["errors"][-1], "error")
+            status = "completed_with_errors" if status == "completed" else status
+        log.finish(status, report)
+        _sync_log(conn, sheets_wb, log)
+    return report
+
+
+def _sync_log(conn, wb, log: RunLog) -> None:
+    """Refresh only the run-log tabs. Monitoring must never break a scan."""
+    if wb is None:
+        return
+    from . import sheets_sync
+    try:
+        sheets_sync.sync_run_log(conn, wb)
+    except Exception as e:
+        conn.rollback()
+        log.event(f"run-log tabs not updated: {type(e).__name__}: {e}", "warning")
+
+
+def _scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None, log: RunLog, report: dict, *,
+          page_budget: int, screen_limit: int, extract_limit: int, do_quality: bool, sheets_wb) -> None:
+    def stage(name: str) -> None:
+        log.stage(name)
+        _sync_log(conn, sheets_wb, log)
+
     sp = pick_species(conn, registry, species_id)
-    report: dict = {"species_processed": sp.accepted_name, "software_version": __version__, "errors": []}
+    report["species_processed"] = sp.accepted_name
     ids_before = fetch_all(conn, "SELECT count(*) n FROM publications")[0]["n"]
     meas_before = fetch_all(conn, "SELECT count(*) n FROM measurements")[0]["n"]
 
+    stage("search")
     ledger, pages = run_searches(conn, oa, sp, page_budget)
     report.update(
         queries_executed=len(ledger), pages_fetched=pages,
         new_search_hits_retrieved=sum(r["retrieved"] for r in ledger),
         unreconciled_queries=[r["run_id"] for r in ledger if r["complete"] and r["reconciliation"]["status"] != "reconciled"],
     )
-    report["errors"] += [r["error"] for r in ledger if r["error"]]
+    for r in ledger:
+        if r["error"]:
+            report["errors"].append(r["error"])
+            log.event(str(r["error"]), "error", r["run_id"])
     report["unique_new_publications"] = fetch_all(conn, "SELECT count(*) n FROM publications")[0]["n"] - ids_before
     report["duplicates_identified"] = fetch_all(
         conn, "SELECT count(*) n FROM publications WHERE duplicate_of IS NOT NULL")[0]["n"]
 
     try:
-        report["stage1_provisional"] = screening.run_stage1(conn, llm, sp.species_id, sp.accepted_name, screen_limit)
+        stage("screening")
+        report["stage1_provisional"] = screening.run_stage1(conn, llm, sp.species_id, sp.accepted_name, screen_limit,
+                                                            beat=log.beat)
+        log.event(f"screened: {report['stage1_provisional']}")
+        stage("extraction")
         outcomes: dict[str, int] = {}
         quality_failed = 0
         totals = {"verified": 0, "review": 0, "quarantined": 0, "extracts": 0}
         for pub in pending_extraction(conn, sp.species_id, extract_limit):
-            res = process_paper(conn, llm, sp, pub, do_quality, extraction.EXTRACT_MODEL)
+            pid = pub["publication_id"]
+            try:
+                res = process_paper(conn, llm, sp, pub, do_quality, extraction.EXTRACT_MODEL)
+            except (BudgetExceeded, LLMUnavailable, psycopg.OperationalError):
+                raise
+            except Exception as e:  # one bad paper must not end the run
+                conn.rollback()
+                error = f"{type(e).__name__}: {e}"
+                record_crash(conn, pid, error)
+                report["errors"].append(f"{pid}: {error}")
+                log.event(error, "error", pid)
+                res = {"outcome": "crashed"}
+            else:
+                if res.get("error"):
+                    log.event(f"full text {res['outcome']}: {res['error']}", "warning", pid)
+                else:
+                    log.event(f"{res['outcome']}: {res.get('verified', 0)} verified, {res.get('review', 0)} to review, "
+                              f"{res.get('quarantined', 0)} quarantined", "info", pid)
+                if res.get("quality_failed"):
+                    log.event("quality rating failed; retried on a later run", "warning", pid)
             outcomes[res["outcome"]] = outcomes.get(res["outcome"], 0) + 1
             quality_failed += res.get("quality_failed", 0)
             for k in totals:
@@ -214,6 +307,7 @@ def run_scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None
         report["measurements_needing_review"] = totals["review"]
         report["measurements_quarantined"] = totals["quarantined"]
         report["new_measurements_total"] = fetch_all(conn, "SELECT count(*) n FROM measurements")[0]["n"] - meas_before
+        stage("quality retries")
         if do_quality:  # last, so retries never take budget from new papers
             retried = 0
             for st in pending_quality(conn, sp.species_id, QUALITY_RETRY_LIMIT):
@@ -225,13 +319,15 @@ def run_scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None
     except BudgetExceeded as e:
         conn.rollback()
         report["errors"].append(str(e))
+        log.event(str(e), "warning")
         report["stopped_early"] = "LLM call budget reached; checkpoint saved"
-
     except LLMUnavailable as e:  # finished papers are committed; the current one is retried next run
         conn.rollback()
         report["errors"].append(str(e))
+        log.event(str(e), "error")
         report["stopped_early"] = "model API unavailable; checkpoint saved"
 
+    stage("summary")
     report["llm_calls"] = llm.calls
     report["coverage_status"] = update_status(conn, sp)
     report["remaining_work"] = {
@@ -245,20 +341,6 @@ def run_scan(conn, oa, llm: LLM, registry: list[Species], species_id: str | None
         else "retrieve and extract remaining full texts" if report["remaining_work"]["fulltext_pending"]
         else "run coverage audit"
     )
-
-    if sheets_wb is not None:
-        from . import sheets_sync
-        try:
-            report["verdicts_applied"] = sheets_sync.sync_verdicts_in(conn, sheets_wb)
-            report["sheet_rows"] = sheets_sync.sync_out(conn, sheets_wb)
-        except Exception as e:
-            report["errors"].append(f"sheets sync failed: {type(e).__name__}: {e}")
-
-    conn.execute("INSERT INTO execution_log(started_at, finished_at, report, software_version, errors) "
-                 "VALUES (%s, now(), %s, %s, %s)",
-                 [started, json.dumps(report), __version__, "; ".join(map(str, report["errors"])) or None])
-    conn.commit()
-    return report
 
 
 def coverage_audit(conn, sp: Species, sentinel_path: str = "config/sentinels.json") -> dict:

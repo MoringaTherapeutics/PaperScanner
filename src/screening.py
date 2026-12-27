@@ -63,7 +63,8 @@ def pending_stage1(conn, species_id: str, limit: int) -> list[dict]:
     )
 
 
-def run_stage1(conn, llm: LLM, species_id: str, species_name: str, limit: int, model: str = SCREEN_MODEL) -> dict:
+def run_stage1(conn, llm: LLM, species_id: str, species_name: str, limit: int, model: str = SCREEN_MODEL,
+               beat=lambda: None) -> dict:
     done = {"likely_eligible": 0, "likely_ineligible": 0, "uncertain": 0}
     for pub in pending_stage1(conn, species_id, limit):
         res = classify(llm, species_name, pub["title"], pub["abstract"] or "", model)
@@ -72,5 +73,6 @@ def run_stage1(conn, llm: LLM, species_id: str, species_name: str, limit: int, m
             "decision": res["decision"], "reason": res["reason"], "reviewer": model,
         }, ["publication_id", "species_id", "stage", "reviewer"])
         conn.commit()
+        beat()
         done[res["decision"]] += 1
     return done

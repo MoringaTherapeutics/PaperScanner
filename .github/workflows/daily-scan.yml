@@ -1,7 +1,7 @@
-name: Daily Plant Research Scan
+name: Plant Research Scan (manual)
 
-# Cron is UTC (06:07 UTC = 23:07 PDT / 22:07 PST). GitHub's schedule trigger is documented in UTC;
-# if you want a native timezone key, confirm it in GitHub's current workflow syntax first.
+# Runs ONLY when a person clicks "Run workflow". There is deliberately no schedule.
+# To stop a run: open it and click "Cancel workflow". Finished papers are kept.
 on:
   workflow_dispatch:
     inputs:
@@ -9,8 +9,6 @@ on:
         description: "species_id to run (blank = highest-priority unfinished)"
         required: false
         default: ""
-  schedule:
-    - cron: "7 6 * * *"
 
 concurrency:
   group: plant-scan
@@ -19,7 +17,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,8 +32,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}   # use the Supabase connection-pooler string (IPv4)
       - name: Scan
-        run: python main.py scan --species "${{ github.event.inputs.species }}"
+        run: exec python -u main.py scan --species "$SPECIES"   # exec: Cancel reaches Python directly
         env:
+          SPECIES: ${{ github.event.inputs.species }}
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

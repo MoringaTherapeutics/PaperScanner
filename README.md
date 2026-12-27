@@ -37,8 +37,8 @@ python main.py load-species
 python main.py scan --species SP_CURCUMA_LONGA --pages 5 --screen 20 --extract 3
 ```
 
-5. Run the **Daily Plant Research Scan** workflow manually (`workflow_dispatch`) and read the report.
-   Only then rely on the schedule.
+5. GitHub → Actions → **Plant Research Scan (manual)** → Run workflow. It never starts by itself. Watch it live in the
+   run page or the `DB_Run_Log` and `DB_Run_Events` tabs. **Cancel workflow** stops it; finished papers are kept.
 
 ## Validation gate (set before the first real run)
 
@@ -68,6 +68,14 @@ leaves human-only checks (supplementary data, language limits, citation expansio
 * A failed quality rating is not stored as a finding. Up to 3 unrated studies are retried at the end of each run.
 * `2,525` is stored as 2525 but always goes to review, because it may be a decimal comma.
 * A verified value still does not prove that the number belongs to the named analyte. Human review covers that.
+
+## Run tracking
+
+* `execution_log`: one row per run from the moment it starts. Status is `running`, `completed`, `completed_with_errors`,
+  `stopped_early` (budget or model outage), `cancelled`, `failed`, or `died` (killed without a chance to report).
+* `run_events`: a timestamped line per stage, per paper, and per error, with the paper ID.
+* One paper that breaks the code is logged and parked for 7 days; the run continues.
+* Sheet times end in `_pt` (Pacific). Rows saved before migration 004 have a blank `created_at_pt`.
 
 ## Known gaps
 
