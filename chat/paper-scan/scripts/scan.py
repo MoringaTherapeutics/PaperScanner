@@ -77,7 +77,8 @@ def checked_sql(tables, extra=""):
             for c in d["cols"]:
                 if c.startswith("flag_"):  # table default; a missing key would be sent as NULL
                     r.setdefault(c, "U")
-    payload = json.dumps({t: list(d["rows"].values()) for t, d in tables.items()}, ensure_ascii=False,
+    # A missing key and a null load the same way, so nulls are left out to keep the payload short.
+    payload = json.dumps({t: [{k: v for k, v in r.items() if v is not None} for r in d["rows"].values()] for t, d in tables.items()}, ensure_ascii=False,
                          separators=(",", ":")).replace("\\u0000", "")
     tag = "$scan$"
     if "$scan" in payload:

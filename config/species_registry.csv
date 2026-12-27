@@ -12,3 +12,18 @@ SP_ABELMOSCHUS_ESCULENTUS,Abelmoschus esculentus,(L.) Moench,10,Hibiscus esculen
 SP_PRUNUS_AVIUM,Prunus avium,(L.) L.,11,,sweet cherry;wild cherry;gean
 SP_PRUNUS_CERASUS,Prunus cerasus,L.,12,,sour cherry;tart cherry;Montmorency cherry
 SP_BRASSICA_OLERACEA_GEMMIFERA,Brassica oleracea var. gemmifera,DC.,13,Brassica oleracea Gemmifera Group,Brussels sprouts;choux de Bruxelles
+SP_PHYLLANTHUS_EMBLICA,Phyllanthus emblica,L.,14,Emblica officinalis,amla;Indian gooseberry
+SP_OCIMUM_TENUIFLORUM,Ocimum tenuiflorum,L.,15,Ocimum sanctum,holy basil;tulsi
+SP_MORINGA_OLEIFERA,Moringa oleifera,Lam.,16,Moringa pterygosperma,moringa;drumstick tree
+SP_TRIGONELLA_FOENUM_GRAECUM,Trigonella foenum-graecum,L.,17,,fenugreek;methi
+SP_GYMNEMA_SYLVESTRE,Gymnema sylvestre,(Retz.) R.Br. ex Sm.,18,,gurmar;gymnema
+SP_LAGERSTROEMIA_SPECIOSA,Lagerstroemia speciosa,(L.) Pers.,19,,banaba
+SP_CORCHORUS_OLITORIUS,Corchorus olitorius,L.,20,,jute mallow;molokhia
+SP_CUMINUM_CYMINUM,Cuminum cyminum,L.,21,,cumin
+SP_SYZYGIUM_AROMATICUM,Syzygium aromaticum,(L.) Merr. & L.M.Perry,22,Eugenia caryophyllata;Eugenia caryophyllus,clove
+SP_PIPER_NIGRUM,Piper nigrum,L.,23,,black pepper
+SP_CINNAMOMUM_VERUM,Cinnamomum verum,J.Presl,24,Cinnamomum zeylanicum,cinnamon
+SP_SILYBUM_MARIANUM,Silybum marianum,(L.) Gaertn.,25,,milk thistle
+SP_NIGELLA_SATIVA,Nigella sativa,L.,26,,black seed;black cumin
+SP_ALLIUM_SATIVUM,Allium sativum,L.,27,,garlic
+SP_SORGHUM_BICOLOR,Sorghum bicolor,(L.) Moench,28,,sorghum
