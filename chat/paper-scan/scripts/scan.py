@@ -12,16 +12,19 @@ that Claude runs through the Supabase connector. Standard library only.
   scan.py error  --exec N --message TEXT [--pub W1] [--level error|warning] [--park]
   scan.py finish --exec N --status completed|completed_with_errors|stopped_early|cancelled|failed [--note TEXT]
   scan.py report --exec N
+  scan.py scores --exec N
   scan.py cells  rows.json
 """
 import argparse
 import hashlib
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import protocol  # noqa: E402
 from src import extraction, fulltext_ids, quality  # noqa: E402
 
 VERSION = "chat-1"
@@ -44,6 +47,7 @@ class Recorder:
 
     def __init__(self):
         self.tables = {}
+        self.now = datetime.now(timezone.utc).isoformat()
 
     def upsert(self, _conn, table, row, conflict_cols, update_cols=None):
         t = self.tables.setdefault(table, {"key": tuple(conflict_cols), "update": None, "rows": {}, "cols": []})
@@ -190,7 +194,7 @@ def cmd_paper(a):
         "publication_id": a.pub, "status": "retrieved", "version_source": "pmc",
         "source_url": f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/" if pmcid else None,
         "content_sha256": hashlib.sha256(text.encode()).hexdigest(), "n_chars": len(text), "error": None,
-        "retrieved_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}, ["publication_id"])
+        "retrieved_at": rec.now}, ["publication_id"])
     extracts = result.get("extracts") or []
     decision = "include" if extracts else ("requires_review" if result.get("eligible") else "exclude")
     rec.upsert(None, "screening", {"publication_id": a.pub, "species_id": a.species, "stage": 2, "decision": decision,
@@ -212,9 +216,18 @@ def cmd_paper(a):
         dom = [r for r in quality.parse_assessment(result.get("quality")) if r["evidence"] != "not assessed"]
         for r in dom:
             rec.upsert(None, "quality_assessments", {"study_id": study, **r}, ["study_id", "domain"])
+        bad, score, steps = protocol.check(result.get("protocol_score"), doc, extraction.normalize)
+        if bad:
+            raise SystemExit("protocol score not accepted; nothing written:\n- " + "\n- ".join(bad))
+        rec.upsert(None, "protocol_scores", {"study_id": study, **score, "scored_by": MODEL,
+                                             "scored_at": rec.now}, ["study_id"])
+        for st in steps:
+            rec.upsert(None, "protocol_steps", {"study_id": study, **st}, ["study_id", "step_id"])
+        print(f"protocol strength {score['protocol_strength']} (steps {score['steps_score']}, "
+              f"pitfall intensity {score['pitfall_intensity']})", file=sys.stderr)
     # extraction creates analytes after extracts; parents must be inserted first
     order = ["source_documents", "screening", "studies", "extraction_protocols", "analytes", "extracts", "measurements",
-             "quarantine", "quality_assessments"]
+             "quarantine", "quality_assessments", "protocol_scores", "protocol_steps"]
     missing = set(rec.tables) - set(order)
     assert not missing, missing
     msg = (f"{decision}: {counts['verified']} verified, {counts['review']} to review, {counts['quarantined']} quarantined")
@@ -255,6 +268,15 @@ JOIN publications p ON p.publication_id=st.publication_id LEFT JOIN source_docum
 WHERE m.created_at >= (SELECT started_at FROM execution_log WHERE exec_id={a.exec}) ORDER BY st.study_id, a.name;""")
 
 
+def cmd_scores(a):
+    """Protocol columns in the same order and with the same names as the Studies tab."""
+    print(f"""SELECT s.study_id, 'https://doi.org/' || p.doi AS paper_link, c.techniques_used, c.protocol_strength, c.score_rationale AS protocol_score_rationale,
+ c.protocol_endpoints, c.protocol_title, c.protocol_details, c.study_architecture, c.steps_score, c.pitfalls, c.pitfall_intensity, c.steps_rationale,
+ to_char(c.scored_at AT TIME ZONE 'America/Los_Angeles','YYYY-MM-DD HH24:MI:SS') AS scored_at_pt
+FROM protocol_scores c JOIN studies s USING (study_id) JOIN publications p ON p.publication_id=s.publication_id
+WHERE c.scored_at >= (SELECT started_at FROM execution_log WHERE exec_id={a.exec}) ORDER BY c.protocol_strength DESC;""")
+
+
 def cmd_cells(a):
     """JSON rows -> one Google Sheets array formula (paste, then convert to values)."""
     rows = load(a.file)
@@ -287,6 +309,7 @@ def main():
     p = add("finish", "--exec"); p.add_argument("--note")
     p.add_argument("--status", required=True, choices=["completed", "completed_with_errors", "stopped_early", "cancelled", "failed"])
     add("report", "--exec")
+    add("scores", "--exec")
     add("cells", file=True)
     a = ap.parse_args()
     globals()["cmd_" + a.cmd](a)
