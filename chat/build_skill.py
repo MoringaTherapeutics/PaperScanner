@@ -11,6 +11,7 @@ SKILL = ROOT / "chat/paper-scan"
 
 
 def build(out: Path) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
     stage = out.parent / "paper-scan"
     shutil.rmtree(stage, ignore_errors=True)
     shutil.copytree(SKILL, stage, ignore=shutil.ignore_patterns("__pycache__", "src"))

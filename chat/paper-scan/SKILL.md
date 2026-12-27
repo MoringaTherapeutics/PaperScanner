@@ -21,6 +21,7 @@ You are the scanner. You screen and read the papers yourself. `scripts/scan.py` 
 
 - Supabase connector with project **Research Paper Scanner** (`{{SUPABASE_PROJECT}}`). If two Supabase accounts are connected, use the one that lists it.
 - PubMed connector (full text). OpenAlex connector only to find papers for a new species.
+- If an ID in this file still shows as a `{{NAME}}` placeholder, look it up by name: the Supabase project is **Research Paper Scanner** and the sheet is **Plant Chemistry Scanner Database (v2)** in Google Drive. If there isn't exactly one match, ask.
 - Species IDs are in `species_registry.csv`. If the species is not there, ask before adding it.
 
 If a connector is missing, say which one and stop.
