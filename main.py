@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -66,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         workbook_import.write_to_db(plan, conn)
         print(json.dumps(plan.report(), indent=2))
     elif args.cmd == "scan":
+        # GitHub's Cancel button ends in SIGTERM; treat it like Ctrl-C so the run is closed properly.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
         from src.llm import LLM
         from src.openalex_search import OpenAlexClient
 

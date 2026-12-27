@@ -23,6 +23,8 @@ MEASUREMENT_HEADER = [
     "publication_title", "analyte", "plant_part", "preparation", "solvent", "solvent_concentration",
     "technique", "temperature", "duration", "value_original", "unit_original", "basis",
     "uncertainty_type", "uncertainty_value", "n", "method", "locator", "source_quote", "verification_status",
+    # Append only: Review_Verdicts formulas point at the columns above by letter.
+    "paper_retrieved_at_pt", "created_at_pt", "verified_at_pt",
 ]
 # Context columns on Review_Verdicts, looked up live from DB_Measurements by measurement_id.
 REVIEW_LOOKUPS = [
@@ -41,13 +43,25 @@ def assert_generated(tab: str) -> None:
         raise RefusedWrite(f"refusing to write to non-generated tab {tab!r}")
 
 
+# DOI first, then the page the text came from, then the OpenAlex record.
+PAPER_LINK = "COALESCE('https://doi.org/' || p.doi, sd.source_url, 'https://openalex.org/' || p.publication_id)"
+
+
+
+def _pt(col: str, name: str | None = None) -> str:
+    """Timestamp as Pacific time text, e.g. 2026-11-02 23:19:47. The _pt suffix names the zone."""
+    name = name or col.split(".")[-1]
+    return f"to_char({col} AT TIME ZONE 'America/Los_Angeles', 'YYYY-MM-DD HH24:MI:SS') AS {name}_pt"
+
+
 QUERIES = {
     "DB_Measurements": (
         "SELECT m.measurement_id, st.study_id, p.doi, 'https://doi.org/' || p.doi AS doi_link, "
         "sd.source_url AS fulltext_link, sd.version_source, p.year, p.title AS publication_title, a.name AS analyte, "
         "e.plant_part, e.preparation, pr.solvent, pr.solvent_concentration, pr.technique, pr.temperature, "
         "pr.duration, m.value_original, m.unit_original, m.basis, m.uncertainty_type, m.uncertainty_value, "
-        "m.n, m.method, m.locator, m.source_quote, m.verification_status "
+        "m.n, m.method, m.locator, m.source_quote, m.verification_status, "
+        f"{_pt('sd.retrieved_at', 'paper_retrieved_at')}, {_pt('m.created_at')}, {_pt('m.verified_at')} "
         "FROM measurements m JOIN extracts e USING (extract_id) JOIN studies st USING (study_id) "
         "LEFT JOIN publications p ON p.publication_id=st.publication_id "
         "LEFT JOIN source_documents sd ON sd.publication_id=st.publication_id JOIN analytes a USING (analyte_id) "
@@ -57,16 +71,42 @@ QUERIES = {
     "DB_Extracts": (
         "SELECT e.extract_id, e.study_id, e.plant_part, e.cultivar, e.sample_state, e.preparation, "
         "pr.solvent, pr.solvent_concentration, pr.technique, e.flag_macronutrients, e.flag_minerals, "
-        "e.flag_polyphenols, e.flag_tannins, e.flag_bioactives, e.flag_antioxidant_assays "
-        "FROM extracts e LEFT JOIN extraction_protocols pr USING (protocol_id) ORDER BY e.study_id"
+        "e.flag_polyphenols, e.flag_tannins, e.flag_bioactives, e.flag_antioxidant_assays, "
+        f"{PAPER_LINK} AS paper_link, {_pt('sd.retrieved_at', 'paper_retrieved_at')}, {_pt('e.created_at')} "
+        "FROM extracts e LEFT JOIN extraction_protocols pr USING (protocol_id) "
+        "LEFT JOIN studies st ON st.study_id=e.study_id "
+        "LEFT JOIN publications p ON p.publication_id=st.publication_id "
+        "LEFT JOIN source_documents sd ON sd.publication_id=p.publication_id ORDER BY e.study_id"
     ),
     "DB_Search_Audit": (
-        "SELECT species_id, query_family, query_string, filters, started_at, reported_total, retrieved_count, "
-        "failed_count, pagination_complete, retry_count, errors FROM search_runs ORDER BY started_at DESC"
+        "SELECT run_id, species_id, query_family, query_string, filters, "
+        f"{_pt('started_at')}, {_pt('finished_at')}, reported_total, retrieved_count, "
+        "failed_count, pages_done, pagination_complete, retry_count, errors FROM search_runs ORDER BY started_at DESC"
     ),
     "DB_Quarantine": (
-        "SELECT kind, ref_id, array_to_string(reasons, '; ') AS reasons, created_at FROM quarantine "
-        "ORDER BY created_at DESC"
+        "SELECT q.kind, q.ref_id, array_to_string(q.reasons, '; ') AS reasons, "
+        f"{_pt('q.created_at')}, "
+        # Legacy studies are here because no paper matched, so say that instead of linking a wrong DOI.
+        f"COALESCE({PAPER_LINK}, 'No confirmed paper') AS paper_link "
+        "FROM quarantine q LEFT JOIN studies st ON st.study_id=q.ref_id "
+        "LEFT JOIN publications p ON p.publication_id=st.publication_id "
+        "LEFT JOIN source_documents sd ON sd.publication_id=p.publication_id "
+        "ORDER BY q.created_at DESC, q.quarantine_id"
+    ),
+    "DB_Run_Log": (
+        "SELECT exec_id, CASE WHEN status='running' AND heartbeat_at < now() - interval '15 minutes' THEN 'died' "
+        f"ELSE status END AS status, stage AS last_stage, {_pt('started_at')}, {_pt('heartbeat_at', 'last_active_at')}, "
+        f"{_pt('finished_at')}, round(extract(epoch FROM COALESCE(finished_at, heartbeat_at) - started_at)/60, 1) AS minutes, "
+        "report->>'species_processed' AS species, report->>'pages_fetched' AS search_pages, "
+        "report->>'unique_new_publications' AS new_papers, report->>'extracts_created' AS new_extracts, "
+        "report->>'new_measurements_total' AS new_measurements, report->>'llm_calls' AS ai_calls, "
+        "(SELECT count(*) FROM run_events v WHERE v.exec_id=x.exec_id AND level='error') AS error_events, "
+        "(SELECT count(*) FROM run_events v WHERE v.exec_id=x.exec_id AND level='warning') AS warning_events, "
+        "errors, trigger, run_url, software_version FROM execution_log x ORDER BY exec_id DESC"
+    ),
+    "DB_Run_Events": (
+        f"SELECT event_id, exec_id, {_pt('at')}, level, stage, ref_id, message FROM run_events "
+        "ORDER BY event_id DESC LIMIT 2000"
     ),
 }
 
@@ -158,6 +198,11 @@ def sync_out(conn, wb) -> dict:
         sizes[tab] = len(grid) - 1
     ensure_review_tab(wb)
     return sizes
+
+
+def sync_run_log(conn, wb) -> None:
+    for tab in ("DB_Run_Log", "DB_Run_Events"):
+        write_tab(wb, tab, to_grid(fetch_all(conn, QUERIES[tab])))
 
 
 def sync_verdicts_in(conn, wb) -> dict:

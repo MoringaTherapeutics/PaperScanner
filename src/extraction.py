@@ -86,12 +86,19 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
-_NUM = re.compile(r"\d+(?:[.,]\d+)?")
-SIMPLE_VALUE = re.compile(r"^\s*\d+(?:[.,]\d+)?(?:\s*(?:±|\+/-)\s*\d+(?:[.,]\d+)?)?\s*$")
+# A comma is a thousands separator in "2,525" and "42,663,365.1", a decimal comma in "12,4" and "0,125".
+_THOUSANDS = r"[1-9]\d{0,2}(?:,\d{3})+(?!\d)(?:\.\d+)?"
+_ONE_NUM = rf"(?:{_THOUSANDS}|\d+(?:[.,]\d+)?)"
+_NUM = re.compile(_ONE_NUM)
+_IS_THOUSANDS = re.compile(_THOUSANDS)
+# One group of three ("2,525") could still be a decimal comma in a European paper: a person must check it.
+AMBIGUOUS_COMMA = re.compile(r"(?<![\d.,])[1-9]\d{0,2},\d{3}(?![\d.,]*\d)")
+SIMPLE_VALUE = re.compile(rf"^\s*{_ONE_NUM}(?:\s*(?:±|\+/-)\s*{_ONE_NUM})?\s*$")
 
 
 def numbers(s: str) -> list[str]:
-    return [n.replace(",", ".") for n in _NUM.findall(normalize(s))]
+    return [n.replace(",", "") if _IS_THOUSANDS.fullmatch(n) else n.replace(",", ".")
+            for n in _NUM.findall(normalize(s))]
 
 
 def to_float(s: str) -> float | None:
@@ -137,6 +144,9 @@ def judge_measurement(m: dict, doc_norm: str) -> tuple[str, list[str]]:
         hard.append("negative concentration")
     if value and not SIMPLE_VALUE.match(value):
         soft.append("value is a range, inequality or has extra text; check before normalizing")
+
+    if AMBIGUOUS_COMMA.search(normalize(value)):
+        soft.append("comma may be a thousands separator or a decimal comma; check the paper")
 
     if (m.get("basis") or "unknown") == "unknown":
         soft.append("basis not stated")
@@ -229,7 +239,8 @@ def store_extraction(conn, study_id: str, species_id: str, result: dict, doc_tex
             basis = m.get("basis") if m.get("basis") in ("fresh", "dry", "extract", "other") else "unknown"
             n = m.get("n") if isinstance(m.get("n"), int) else None
             norm_v, norm_u = (units.normalize(to_float(m["value_original"]), m.get("unit"))
-                              if SIMPLE_VALUE.match(m["value_original"]) else (None, None))
+                              if SIMPLE_VALUE.match(m["value_original"])
+                              and not AMBIGUOUS_COMMA.search(normalize(m["value_original"])) else (None, None))
             ut = m.get("uncertainty_type") if m.get("uncertainty_type") in ("SD", "SE", "CI", "range", "none") else "unknown"
             upsert(conn, "measurements", {
                 "measurement_id": measurement_id(eid, aid, basis, m["locator"], m["value_original"]),

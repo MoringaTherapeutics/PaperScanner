@@ -37,8 +37,8 @@ python main.py load-species
 python main.py scan --species SP_CURCUMA_LONGA --pages 5 --screen 20 --extract 3
 ```
 
-5. Run the **Daily Plant Research Scan** workflow manually (`workflow_dispatch`) and read the report.
-   Only then rely on the schedule.
+5. GitHub → Actions → **Plant Research Scan (manual)** → Run workflow. It never starts by itself. Watch it live in the
+   run page or the `DB_Run_Log` and `DB_Run_Events` tabs. **Cancel workflow** stops it; finished papers are kept.
 
 ## Validation gate (set before the first real run)
 
@@ -61,6 +61,28 @@ leaves human-only checks (supplementary data, language limits, citation expansio
 * The sheet sync writes only `DB_*` tabs. Legacy tabs are never touched.
 * Fresh/dry/extract bases are never converted; `value_normalized` is a separate, empty-by-default column.
 * A hard LLM-call budget (`MAX_LLM_CALLS`) stops the run cleanly and keeps checkpoints.
+
+## Reliability notes (from the first live runs)
+
+* Model API failures (key, credit, outage) stop the run cleanly: they are written to `execution_log` and the next run resumes.
+* A failed quality rating is not stored as a finding. Up to 3 unrated studies are retried at the end of each run.
+* `2,525` is stored as 2525 but always goes to review, because it may be a decimal comma.
+* A verified value still does not prove that the number belongs to the named analyte. Human review covers that.
+
+## Running from chat, without an API
+
+`chat/paper-scan` is a Claude skill. Claude reads the papers in the chat; `scan.py` applies the same quote checks as the
+pipeline and prints checksummed SQL. No API key, GitHub Action or schedule. Build it with
+`python chat/build_skill.py paper-scan.skill`. Put `SUPABASE_PROJECT` and `SHEET_ID` in `chat/ids.local.json` first
+(git-ignored).
+
+## Run tracking
+
+* `execution_log`: one row per run from the moment it starts. Status is `running`, `completed`, `completed_with_errors`,
+  `stopped_early` (budget or model outage), `cancelled`, `failed`, or `died` (killed without a chance to report).
+* `run_events`: a timestamped line per stage, per paper, and per error, with the paper ID.
+* One paper that breaks the code is logged and parked for 7 days; the run continues.
+* Sheet times end in `_pt` (Pacific). Rows saved before migration 004 have a blank `created_at_pt`.
 
 ## Known gaps
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 from pathlib import Path
 
 import requests
@@ -20,6 +21,12 @@ EUROPE_PMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextX
 VERSION_RANK = {"publishedVersion": 0, "acceptedVersion": 1, "submittedVersion": 2, None: 3}
 
 
+def norm_pmcid(pmcid: str | None) -> str | None:
+    """OpenAlex gives bare digits ('3071761'); Europe PMC needs 'PMC3071761'. Accepts either."""
+    digits = re.sub(r"^pmc", "", (pmcid or "").strip(), flags=re.I)
+    return f"PMC{digits}" if digits.isdigit() else None
+
+
 def candidate_urls(oa_urls: list[dict], pmcid: str | None = None) -> list[dict]:
     out = []
     for loc in oa_urls or []:
@@ -27,6 +34,7 @@ def candidate_urls(oa_urls: list[dict], pmcid: str | None = None) -> list[dict]:
             if loc.get(kind):
                 out.append({"url": loc[kind], "kind": kind, "version": loc.get("version"), "source": loc.get("source")})
     out.sort(key=lambda c: (VERSION_RANK.get(c["version"], 3), 0 if c["kind"] == "pdf" else 1))
+    pmcid = norm_pmcid(pmcid)
     if pmcid:  # Europe PMC serves open-access full text by API; ncbi.nlm.nih.gov often answers 403 to scripts
         out.insert(0, {"url": EUROPE_PMC.format(pmcid=pmcid), "kind": "xml", "version": "publishedVersion",
                        "source": "Europe PMC"})

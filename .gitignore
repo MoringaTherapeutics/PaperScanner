@@ -8,3 +8,7 @@ data/import_dry_run/
 # private workbook inputs: keep local, never commit
 data/
 config/workbook_audit_*.json
+
+# private IDs filled into the chat skill at build time
+chat/ids.local.json
+*.skill

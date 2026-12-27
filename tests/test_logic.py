@@ -205,12 +205,12 @@ def test_import_fails_loudly_on_unaudited_study():
 
 
 # ---- workflow file -----------------------------------------------------------------------------
-def test_daily_workflow_is_wired_safely():
+def test_scan_workflow_is_manual_only_and_wired_safely():
     wf = yaml.safe_load((ROOT / ".github/workflows/daily-scan.yml").read_text())
     triggers = wf.get("on") or wf.get(True)
-    assert "workflow_dispatch" in triggers and triggers["schedule"][0]["cron"]
+    assert set(triggers) == {"workflow_dispatch"}  # never starts by itself
     assert wf["concurrency"]["cancel-in-progress"] is False
-    assert wf["jobs"]["scan"]["timeout-minutes"] <= 120
+    assert wf["jobs"]["scan"]["timeout-minutes"] <= 45
     env = {}
     for step in wf["jobs"]["scan"]["steps"]:
         env.update(step.get("env", {}))

@@ -30,7 +30,8 @@ SYSTEM = (
     f"Ratings: {', '.join(RATINGS)}. Base each rating on specific evidence in the text; if the text does "
     "not say, use 'insufficient information'. Never use journal prestige or citations. Do not equate in-vitro "
     "antioxidant activity with therapeutic effect. Reply JSON only: "
-    '{"domains": [{"domain": str, "rating": str, "evidence": str}]}'
+    '{"domains": [{"domain": str, "rating": str, "evidence": "<at most 25 words>"}]}. '
+    "Return all 15 domains, named exactly: " + "; ".join(DOMAINS) + "."
 )
 
 
@@ -60,5 +61,14 @@ def parse_assessment(data: dict | None) -> list[dict]:
 
 
 def assess(llm: LLM, text: str, model: str) -> list[dict]:
-    reply = llm.ask(SYSTEM, text[:60_000], model, max_tokens=3000)
-    return parse_assessment(extract_json(reply))
+    """Rate all domains, or return [] if the model gave no usable reply twice.
+
+    A failed call must not be stored as 'insufficient information': that is a finding about the paper.
+    """
+    for _ in range(2):
+        data = extract_json(llm.ask(SYSTEM, text[:60_000], model, max_tokens=8000))
+        if isinstance(data, dict) and isinstance(data.get("domains"), list):
+            rows = parse_assessment(data)
+            if any(r["evidence"] != "not assessed" for r in rows):
+                return rows
+    return []
